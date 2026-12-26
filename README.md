@@ -8,7 +8,7 @@
   <a href="https://github.com/Yuskay0/YuTV-GTA-VI/actions/workflows/build.yml"><img src="https://github.com/Yuskay0/YuTV-GTA-VI/actions/workflows/build.yml/badge.svg" alt="Build YuTV" /></a>
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="License MIT" />
   <img src="https://img.shields.io/badge/C%2B%2B20-x86__64--pc--windows--msvc-00599C" alt="C++20 x64" />
-  <a href="https://libertycity.net/user/Yuskay0/"><img src="https://img.shields.io/badge/LibertyCity.net-GTA%20VI%20Mods-2ea44f" alt="LibertyCity.net" /></a>
+  <a href="https://libertycity.net/files/gta-6/251534-yutv-watch-youtube-twitch-movies-on-tv.html"><img src="https://img.shields.io/badge/LibertyCity.net-GTA%20VI%20Mods-2ea44f" alt="LibertyCity.net" /></a>
 </p>
 
 <p align="center">
