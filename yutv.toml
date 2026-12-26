@@ -1,0 +1,47 @@
+# YuTV — GTA VI Smart 3D TV (Build 1.0.2.1 · VODKA / VISE)
+# F11   = открыть / скрыть окно YuTV  |  open / hide YuTV window
+# F9    = вкл / выкл трансляцию на ТВ |  toggle TV stream
+# , / . = перемотка -5с / +5с в игре  |  in-game seek -5s / +5s
+# P     = пауза / воспроизведение     |  in-game play / pause
+# У ТВ также появляются нативные подсказки GTA VI: [Tab] -5с, [Q] +5с, [F] Пауза / Плей
+
+# Язык интерфейса: "auto" (по языку Windows), "ru" или "en"
+# UI language: "auto" (system language), "ru", or "en"
+language = "auto"
+
+toggle_window_key = "F11"
+toggle_tv_key = "F9"
+seek_back_key = "Comma"
+seek_forward_key = "Period"
+play_pause_key = "P"
+
+# Нативные GTA VI подсказки справа внизу у телевизора / Native GTA VI HUD prompts at TV
+native_gta_prompts = true
+
+# Включить трансляцию на ТВ сразу / Stream to TV on startup
+enabled_by_default = true
+
+# Настоящий 3D-звук из динамиков телевизора / True 3D spatial TV audio
+spatial_3d_audio = true
+
+# Громкость 3D-звука (2.5 = 250%, настраивается в окне от 0% до 400%)
+volume = 2.5
+
+# Встроенный блокировщик рекламы / Built-in AdBlock
+# Свои расширения Chrome/Edge можно кидать в %LOCALAPPDATA%\YuTV\Extensions\
+adblock = true
+
+# Только реальные телевизоры со звуком / Only real TVs with audio (skip billboards)
+only_audio_tvs = true
+
+# Открывать окно при старте игры / Show window automatically on launch
+open_window_on_start = false
+
+# Проверять обновления на GitHub (только плашка) / GitHub release check banner
+check_updates = true
+
+# Стартовая страница: "home" (главная YuTV) или любая ссылка https://...
+start_url = "home"
+
+# Отладочный лог (yutv.log)
+debug_log = false
