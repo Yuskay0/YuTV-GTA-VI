@@ -1,0 +1,10 @@
+dist/
+third_party/webview2/
+*.obj
+*.res
+*.exp
+*.lib
+*.pdb
+*.log
+*.zip
+.vs/
