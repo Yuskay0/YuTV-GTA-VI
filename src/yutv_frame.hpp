@@ -42,6 +42,14 @@ public:
         return true;
     }
 
+    bool HasKey(const char* key) const {
+        std::string k = ToLower(key);
+        for (const auto& kv : entries_) {
+            if (kv.first == k) return true;
+        }
+        return false;
+    }
+
     bool GetBool(const char* key, bool def) const {
         std::string k = ToLower(key);
         for (const auto& kv : entries_) {
@@ -96,21 +104,22 @@ inline bool DetectSystemRussian() {
 
 // Shared configuration & live toggle flags
 struct RuntimeState {
-    std::atomic<bool> streamToTv{true};        // F9 toggle: inject video & audio onto in-game TV
-    std::atomic<bool> spatialAudio{true};      // Route sound through TV's 3D Bink emitter
-    std::atomic<bool> onlyAudioTvs{true};      // Strict filter: only 16:9 TVs with audio (skip billboards/signs)
-    std::atomic<bool> adblockEnabled{true};    // Built-in WebView2 AdBlock
-    std::atomic<bool> checkUpdates{true};      // Read-only GitHub Releases update banner
-    std::atomic<bool> nativePrompts{true};     // Render native GTA VI bottom-right TV HUD prompts
-    std::atomic<bool> openOnStart{false};      // Show YuTV window automatically when game starts
-    std::atomic<bool> uiVisible{false};        // True while YuTV browser window is open & foreground
-    std::atomic<uint32_t> uiThreadId{0};       // Win32 thread ID of YuTvWindow (excluded from game input block)
-    std::atomic<uint64_t> uiHwndVal{0};        // HWND of YuTvWindow for exact foreground check
-    std::atomic<uint32_t> webviewPid{0};       // WebView2 browser PID for foreground child check
-    std::atomic<bool> langRu{true};            // true = Russian, false = English
-    std::atomic<float> volume{2.5f};           // 0.0 .. 4.0 gain on 3D TV audio (2.5 = 250% default boost)
-    std::atomic<uint64_t> lastTvVideoMs{0};    // Last tick a TV Bink video frame was painted
-    std::atomic<uint64_t> lastTvAudioMs{0};    // Last tick a TV Bink audio block was consumed
+    std::atomic<bool> streamToTv{true};          // F9 toggle: inject video & audio onto in-game TV
+    std::atomic<bool> spatialAudio{true};        // Route sound through TV's 3D Bink emitter
+    std::atomic<bool> streamToBillboards{false}; // Also stream video (silent, no HUD) to animated LED billboards
+    std::atomic<bool> adblockEnabled{true};      // Built-in WebView2 AdBlock
+    std::atomic<bool> checkUpdates{true};        // Read-only GitHub Releases update banner
+    std::atomic<bool> nativePrompts{true};       // Render native GTA VI bottom-right TV HUD prompts
+    std::atomic<bool> openOnStart{false};        // Show YuTV window automatically when game starts
+    std::atomic<bool> uiVisible{false};          // True while YuTV browser window is open & foreground
+    std::atomic<uint32_t> uiThreadId{0};         // Win32 thread ID of YuTvWindow (excluded from game input block)
+    std::atomic<uint64_t> uiHwndVal{0};          // HWND of YuTvWindow for exact foreground check
+    std::atomic<uint32_t> webviewPid{0};         // WebView2 browser PID for foreground child check
+    std::atomic<bool> langRu{true};              // true = Russian, false = English
+    std::atomic<float> volume{2.5f};             // 0.0 .. 4.0 gain on 3D TV audio (2.5 = 250% default boost)
+    std::atomic<uint64_t> lastTvVideoMs{0};      // Last tick a Real TV Bink video frame was painted
+    std::atomic<uint64_t> lastBillboardVideoMs{0}; // Last tick an animated billboard frame was painted
+    std::atomic<uint64_t> lastTvAudioMs{0};      // Last tick a Real TV Bink audio block was consumed
     std::atomic<uint32_t> targetAudioPid{0};   // PID tree currently being captured by WASAPI Loopback
     std::atomic<int> captureMode{0};           // 0 = Browser/File (WebView2), 1 = External Window, 2 = Monitor
     std::atomic<bool> debugLog{false};
@@ -407,11 +416,11 @@ struct AudioCursor {
 
 class AudioRingBuffer {
 public:
-    static constexpr uint64_t kCapFrames      = 65536;  // 1.36 sec
-    static constexpr uint64_t kMask           = kCapFrames - 1;
-    static constexpr double   kMinTargetFrames = 2880.0; // 60 ms minimum target (tight A/V sync!)
-    static constexpr double   kMaxTargetFrames = 9600.0; // 200 ms ceiling even for giant Bink chunks
-    static constexpr double   kMinPreroll      = 2400.0; // 50 ms before first audio starts
+    static constexpr uint64_t kCapFrames       = 65536;  // 1.36 sec
+    static constexpr uint64_t kMask            = kCapFrames - 1;
+    static constexpr double   kMinTargetFrames = 2400.0; // 50 ms minimum target (tight A/V sync!)
+    static constexpr double   kMaxTargetFrames = 7200.0; // 150 ms ceiling
+    static constexpr double   kMinPreroll      = 1920.0; // 40 ms before first audio starts
 
     AudioRingBuffer() : buf_(static_cast<size_t>(kCapFrames) * 2, 0) {}
 
@@ -450,9 +459,9 @@ public:
         double baseStep = 48000.0 / static_cast<double>(dstFreq);
         double neededSrc = static_cast<double>(numFrames) * baseStep;
         cur.smoothedChunk = cur.smoothedChunk * 0.85 + neededSrc * 0.15;
-        double targetFrames = std::clamp(std::max(kMinTargetFrames, cur.smoothedChunk * 1.45),
+        double targetFrames = std::clamp(std::max(kMinTargetFrames, cur.smoothedChunk * 1.30),
                                          kMinTargetFrames, kMaxTargetFrames);
-        double maxLagFrames = targetFrames * 2.4;
+        double maxLagFrames = targetFrames * 2.2;
 
         if (!cur.primed) {
             if (w < std::max(kMinPreroll, neededSrc)) {

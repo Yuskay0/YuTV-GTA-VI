@@ -31,10 +31,12 @@ volume = 2.5
 # Свои расширения Chrome/Edge можно кидать в %LOCALAPPDATA%\YuTV\Extensions\
 adblock = true
 
-# Только реальные телевизоры со звуком / Only real TVs with audio (skip billboards)
-only_audio_tvs = true
+# Стримить видео на анимированные LED-билборды в городе (только видео, без звука и HUD-подсказок)
+# Stream video to animated LED billboards in the city (video only, no audio or TV HUD prompts)
+stream_to_billboards = false
 
 # Открывать окно при старте игры / Show window automatically on launch
+# При false окно полностью скрыто до нажатия F11 или включения ТВ / When false, stays hidden until F11 or TV use
 open_window_on_start = false
 
 # Проверять обновления на GitHub (только плашка) / GitHub release check banner

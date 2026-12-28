@@ -137,6 +137,27 @@ public:
         for (int i = 0; i < kPromptCount; ++i) ourObjs_[i] = nullptr;
     }
 
+    static bool FindGameImage(uintptr_t& outBase, uint32_t& outSize) {
+        HMODULE mods[1024];
+        DWORD needed = 0;
+        if (!EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &needed)) return false;
+        DWORD count = std::min<DWORD>(needed / sizeof(HMODULE), 1024);
+        static const uint8_t kSigProcess[10] = { 0x56,0x57,0x53,0x48,0x83,0xEC,0x50,0x48,0x8D,0xB9 };
+
+        for (DWORD i = 0; i < count; ++i) {
+            uint32_t sz = 0, ts = 0;
+            if (!CheckPeHeaderSafe(mods[i], sz, ts)) continue;
+            if (sz != kExpectedImageSize && sz < 0x05000000u) continue;
+            auto base = reinterpret_cast<uintptr_t>(mods[i]);
+            if (VerifySigSafe(base + kRvaProcessPrompts, kSigProcess, sizeof(kSigProcess))) {
+                outBase = base;
+                outSize = sz;
+                return true;
+            }
+        }
+        return false;
+    }
+
 private:
     static bool CheckPeHeaderSafe(HMODULE mod, uint32_t& outSize, uint32_t& outTimestamp) {
         __try {
@@ -161,27 +182,6 @@ private:
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             return false;
         }
-    }
-
-    static bool FindGameImage(uintptr_t& outBase, uint32_t& outSize) {
-        HMODULE mods[1024];
-        DWORD needed = 0;
-        if (!EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &needed)) return false;
-        DWORD count = std::min<DWORD>(needed / sizeof(HMODULE), 1024);
-        static const uint8_t kSigProcess[10] = { 0x56,0x57,0x53,0x48,0x83,0xEC,0x50,0x48,0x8D,0xB9 };
-
-        for (DWORD i = 0; i < count; ++i) {
-            uint32_t sz = 0, ts = 0;
-            if (!CheckPeHeaderSafe(mods[i], sz, ts)) continue;
-            if (sz != kExpectedImageSize && sz < 0x05000000u) continue;
-            auto base = reinterpret_cast<uintptr_t>(mods[i]);
-            if (VerifySigSafe(base + kRvaProcessPrompts, kSigProcess, sizeof(kSigProcess))) {
-                outBase = base;
-                outSize = sz;
-                return true;
-            }
-        }
-        return false;
     }
 
     static bool ReadAtStringAtSafe(const uint8_t* obj, size_t offset, char* outBuf, size_t outCap) {

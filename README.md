@@ -27,7 +27,8 @@ Watch YouTube, Twitch, Kick, Netflix, movies, local video files, or any open Win
 
 ### Features
 - **Real 3D TV screen rendering** — renders directly into GTA VI's TV Bink2 buffers (`1920×1080`), keeping game lighting, reflections, and perspective intact.
-- **3D spatial TV audio** — sound plays from the in-game TV speakers (gets quieter as you walk away and shifts as you turn the camera), with a `0–400%` volume slider inside the YuTV window.
+- **3D spatial TV audio (low-latency)** — sound plays from the in-game TV speakers (gets quieter as you walk away and shifts as you turn the camera), with a `0–400%` volume slider inside the YuTV window and low-latency RAGE movie audio sync.
+- **Optional animated LED billboards mode** — enable `stream_to_billboards = true` in `yutv.toml` (or toggle it live in the `☰` / tray menu) to also stream video (silent, without TV HUD prompts) onto GTA VI's animated city billboards.
 - **Built-in browser (`WebView2`)** — clean dark single-row toolbar, customizable **YuTV Home** start page with Google/YouTube search, auto-fetched site favicons, add/remove your own sites, and local cookies/logins saved on your PC (`%LOCALAPPDATA%\YuTV\Profile\`).
 - **Stays hidden while playing** — press `F11`, click `_` / `X`, or simply click back into GTA VI and YuTV tucks itself invisibly behind the game while video & audio keep streaming. While YuTV is focused, your typing and mouse clicks won't move your character or camera in GTA VI.
 - **Local files & window capture** — play `.mp4` / `.mkv` / `.webm` / `.mov` files from disk or stream any open window / monitor onto the TV.
@@ -58,7 +59,8 @@ All keys, default volume, language, and filters can be adjusted in `yutv.toml`.
 
 ### Возможности
 - **Настоящий вывод на 3D-телевизор** — видео рисуется прямо в Bink2-буфер телевизора (`1920×1080`) с сохранением освещения, отражений и перспективы игры.
-- **Объёмный 3D-звук из телевизора** — звук идёт именно из колонок ТВ (затухает, когда отходишь, и меняется при повороте камеры). В окне есть ползунок громкости от `0%` до `400%`.
+- **Объёмный 3D-звук из телевизора (низкая задержка)** — звук идёт именно из колонок ТВ (затухает, когда отходишь, и меняется при повороте камеры) с минимальной задержкой и ползунком громкости от `0%` до `400%`.
+- **Опциональный вывод на анимированные билборды** — включите `stream_to_billboards = true` в `yutv.toml` (или в меню `☰` / трее), чтобы картинка (без звука и без ТВ-подсказок) также выводилась на анимированные LED-билборды в городе.
 - **Встроенный браузер (`WebView2`)** — минималистичная тёмная панель в одну строчку, настраиваемая главная **YuTV Home** с поиском в Google/YouTube, автоматической подгрузкой логотипов сайтов и добавлением своих закладок. Куки и входы в аккаунты сохраняются локально на ПК (`%LOCALAPPDATA%\YuTV\Profile\`).
 - **Незаметная работа в фоне** — нажал `F11`, `_`, `X` или просто кликнул обратно в GTA VI — окно YuTV прячется за игру, не мешая управлять персонажем, а видео и звук продолжают идти на телевизоре. Пока окно YuTV открыто поверх игры, ввод текста и клики мышкой не передаются в GTA VI.
 - **Локальные файлы и захват окон** — можно открыть фильм с диска (`.mp4`, `.mkv`, `.webm`, `.mov`) или вывести любое открытое окно / экран.

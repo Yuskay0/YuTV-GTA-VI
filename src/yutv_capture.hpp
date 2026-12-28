@@ -313,10 +313,12 @@ private:
         uint64_t lastFrameGot = 0;
 
         while (running_.load()) {
-            // Only capture actively when GTA VI TV is streaming (or recently active) to save CPU/GPU!
+            // Only capture actively when a GTA VI TV or enabled animated billboard is streaming
             uint64_t now = GetTickCount64();
-            bool needCapture = state_.streamToTv.load(std::memory_order_relaxed) &&
-                               (now - state_.lastTvVideoMs.load(std::memory_order_relaxed) < 2500);
+            bool tvActive = (now - state_.lastTvVideoMs.load(std::memory_order_relaxed) < 2500);
+            bool bbActive = state_.streamToBillboards.load(std::memory_order_relaxed) &&
+                            (now - state_.lastBillboardVideoMs.load(std::memory_order_relaxed) < 2500);
+            bool needCapture = state_.streamToTv.load(std::memory_order_relaxed) && (tvActive || bbActive);
 
             HWND wantHwnd = nullptr;
             HMONITOR wantMon = nullptr;
@@ -346,7 +348,18 @@ private:
             }
 
             if (!needCapture) {
+                if (curHwnd && (!IsWindow(curHwnd) || !IsWindowVisible(curHwnd) || IsIconic(curHwnd))) {
+                    if (wgc.active) wgc.Close();
+                }
                 Sleep(80);
+                continue;
+            }
+
+            // Wait until target window is actually visible before starting/polling WGC
+            // (prevents 0x80070057 on SW_HIDE and guarantees a fresh session after SW_HIDE -> SW_SHOW).
+            if (curHwnd && (!IsWindow(curHwnd) || !IsWindowVisible(curHwnd) || IsIconic(curHwnd))) {
+                if (wgc.active) wgc.Close();
+                Sleep(40);
                 continue;
             }
 
@@ -420,8 +433,9 @@ private:
                 }
             }
 
-            // Fallback to PrintWindow if WGC isn't active or hasn't produced a frame for >1s
-            if (!gotFrame && curHwnd && (!wgc.active || (now - lastFrameGot > 1000))) {
+            // Fallback to PrintWindow ONLY if WGC isn't active (never overwrite live GPU WGC frames
+            // with a black GDI PrintWindow frame while a WebView2 video is paused or momentarily static!).
+            if (!gotFrame && curHwnd && !wgc.active) {
                 CapturePrintWindowFallback(curHwnd, curTopCrop);
             }
 

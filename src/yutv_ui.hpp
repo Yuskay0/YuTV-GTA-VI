@@ -60,8 +60,9 @@ public:
     static constexpr UINT WM_TOGGLE_SHOW    = WM_APP + 11;
     static constexpr UINT WM_SYNC_STATUS    = WM_APP + 12;
     static constexpr UINT WM_UPDATE_READY   = WM_APP + 13;
-    static constexpr UINT WM_MEDIA_SEEK     = WM_APP + 14;
-    static constexpr UINT WM_MEDIA_PLAYPAUSE= WM_APP + 15;
+    static constexpr UINT WM_MEDIA_SEEK      = WM_APP + 14;
+    static constexpr UINT WM_MEDIA_PLAYPAUSE = WM_APP + 15;
+    static constexpr UINT_PTR ID_TIMER_BG    = 1;
 
     enum ControlId : int {
         ID_BTN_BACK = 1001,
@@ -84,7 +85,7 @@ public:
         ID_MENU_WINDOW,
         ID_MENU_3D_AUDIO,
         ID_MENU_ADBLOCK,
-        ID_MENU_TV_FILTER,
+        ID_MENU_BILLBOARDS,
         ID_MENU_EXTENSIONS,
         ID_MENU_LANG,
         ID_MENU_CHECK_UPDATE,
@@ -94,6 +95,7 @@ public:
         ID_TRAY_SHOW = 2101,
         ID_TRAY_STREAM,
         ID_TRAY_AUDIO,
+        ID_TRAY_BILLBOARDS,
         ID_TRAY_EXTENSIONS,
 
         ID_PICK_MONITOR  = 3000,
@@ -732,39 +734,167 @@ private:
         InvalidateRect(hwnd_.load(), nullptr, TRUE);
     }
 
+    bool IsOnHomePage() const {
+        return currentUrl_.empty() ||
+               (currentUrl_.find(L"/home") != std::wstring::npos &&
+                currentUrl_.find(L"127.0.0.1") != std::wstring::npos);
+    }
+
+    bool NeedsBackgroundCapture() const {
+        if (!state_.streamToTv.load(std::memory_order_relaxed)) return false;
+        if (state_.captureMode.load(std::memory_order_relaxed) != 0) return false;
+        uint64_t now = GetTickCount64();
+        bool tvActive = (now - state_.lastTvVideoMs.load(std::memory_order_relaxed) < 5000);
+        bool bbActive = state_.streamToBillboards.load(std::memory_order_relaxed) &&
+                        (now - state_.lastBillboardVideoMs.load(std::memory_order_relaxed) < 5000);
+        return tvActive || bbActive;
+    }
+
+    void RestoreGameFocusIfStolen() {
+        HWND h = hwnd_.load();
+        if (!h || visibleToUser_) return;
+        HWND fg = GetForegroundWindow();
+        bool ours = (fg == h || (fg && IsChild(h, fg)));
+        if (!ours && fg && webviewPid_ != 0) {
+            DWORD fpid = 0;
+            GetWindowThreadProcessId(fg, &fpid);
+            if (fpid == webviewPid_) ours = true;
+        }
+        if (ours) {
+            HWND game = FindGameWindow();
+            if (game && game != fg) SetForegroundWindow(game);
+        }
+    }
+
+    // Completely hide YuTvWindow (SW_HIDE + WebView2 invisible): zero popup, zero taskbar, zero focus steal!
+    void HideCompletely() {
+        HWND h = hwnd_.load();
+        if (!h || !IsWindow(h)) return;
+        bgCaptureShown_ = false;
+        LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        ex &= ~WS_EX_APPWINDOW;
+        ex |= (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+        if (controller_) controller_->put_IsVisible(FALSE);
+        ShowWindow(h, SW_HIDE);
+        RestoreGameFocusIfStolen();
+    }
+
+    // Place YuTvWindow invisibly right behind GTA VI's game window so WGC & media playback keep
+    // running smoothly while GTA VI stays 100% in front and focused!
+    void TuckBehindGame() {
+        HWND h = hwnd_.load();
+        if (!h || !IsWindow(h)) return;
+        HWND game = FindGameWindow();
+        if (!game) {
+            HideCompletely();
+            return;
+        }
+
+        RECT gameRc{};
+        GetWindowRect(game, &gameRc);
+        int gw = std::max<int>(320, static_cast<int>(gameRc.right - gameRc.left));
+        int gh = std::max<int>(240, static_cast<int>(gameRc.bottom - gameRc.top));
+        int w = std::min<int>(1280, gw);
+        int hh = std::min<int>(720 + kToolbarH + 39, gh);
+        int x = gameRc.left + (gw - w) / 2;
+        int y = gameRc.top + (gh - hh) / 2;
+
+        bool wasHidden = !bgCaptureShown_ || !IsWindowVisible(h);
+
+        LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        ex &= ~WS_EX_APPWINDOW;
+        ex |= (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+
+        // Atomic single SetWindowPos: shows window directly behind GTA VI with zero 1-frame flash!
+        SetWindowPos(h, game, x, y, w, hh, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+        if (controller_) controller_->put_IsVisible(TRUE);
+        bgCaptureShown_ = true;
+        if (wasHidden && state_.captureMode.load(std::memory_order_relaxed) == 0) {
+            cap_.SetTargetWindow(h, CurrentTopOffset());
+        }
+        RestoreGameFocusIfStolen();
+    }
+
+    void UpdateBackgroundCaptureState() {
+        if (visibleToUser_) return;
+        bool needBg = NeedsBackgroundCapture() || !IsOnHomePage();
+        if (needBg) {
+            if (!bgCaptureShown_) {
+                TuckBehindGame();
+            } else {
+                // Keep tucked behind GTA VI if z-order ever shifted
+                HWND h = hwnd_.load();
+                HWND game = FindGameWindow();
+                if (h && game && IsWindowVisible(h)) {
+                    SetWindowPos(h, game, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
+        } else if (bgCaptureShown_) {
+            HideCompletely();
+        }
+    }
+
     void ShowToUser(bool show) {
         HWND h = hwnd_.load();
         if (!h || !IsWindow(h)) return;
+
+        if (!show && visibleToUser_) {
+            RECT rc{};
+            if (GetWindowRect(h, &rc) && (rc.right - rc.left) >= 400 && (rc.bottom - rc.top) >= 300) {
+                savedUserRect_ = rc;
+                hasSavedUserRect_ = true;
+            }
+        }
+
         visibleToUser_ = show;
         if (show) GameInputGuard::CaptureFrozenCursor();
         state_.uiVisible.store(show, std::memory_order_release);
 
-        LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
         if (show) {
             ClipCursor(nullptr);
             while (ShowCursor(TRUE) < 0) {}
 
-            ex &= ~(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+            bgCaptureShown_ = false;
+            LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            ex &= ~(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
             ex |= WS_EX_APPWINDOW;
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+
+            if (hasSavedUserRect_) {
+                SetWindowPos(h, HWND_TOPMOST,
+                    savedUserRect_.left, savedUserRect_.top,
+                    savedUserRect_.right - savedUserRect_.left,
+                    savedUserRect_.bottom - savedUserRect_.top,
+                    SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+            } else {
+                int winW = 1280;
+                int winH = 720 + kToolbarH + 39;
+                int scrW = GetSystemMetrics(SM_CXSCREEN);
+                int scrH = GetSystemMetrics(SM_CYSCREEN);
+                int posX = std::max(0, (scrW - winW) / 2);
+                int posY = std::max(0, (scrH - winH) / 2);
+                SetWindowPos(h, HWND_TOPMOST, posX, posY, winW, winH, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+            }
             ShowWindow(h, SW_SHOW);
-            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
             SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            if (controller_) controller_->put_IsVisible(TRUE);
             SetForegroundWindow(h);
             SyncButtons();
         } else {
-            ex &= ~WS_EX_APPWINDOW;
-            ex |= (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-            ShowWindow(h, SW_SHOWNOACTIVATE);
-            SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            if (NeedsBackgroundCapture() || !IsOnHomePage()) {
+                TuckBehindGame();
+            } else {
+                HideCompletely();
+            }
             HWND game = FindGameWindow();
             if (game && GetForegroundWindow() != game) SetForegroundWindow(game);
         }
     }
 
     void Navigate(const std::wstring& url) {
+        currentUrl_ = url;
         fullVideoOn_ = false;
         SetSourceBrowser();
         if (webview_) webview_->Navigate(url.c_str());
@@ -842,8 +972,8 @@ private:
                     Tr(L"3D-звук из телевизора", L"3D Spatial TV Audio"));
         AppendMenuW(menu, MF_STRING | (state_.adblockEnabled.load() ? MF_CHECKED : 0), ID_MENU_ADBLOCK,
                     Tr(L"Блокировка рекламы (AdBlock)", L"Built-in AdBlock"));
-        AppendMenuW(menu, MF_STRING | (state_.onlyAudioTvs.load() ? MF_CHECKED : 0), ID_MENU_TV_FILTER,
-                    Tr(L"Только телевизоры (без билбордов)", L"Only Real TVs (skip billboards)"));
+        AppendMenuW(menu, MF_STRING | (state_.streamToBillboards.load() ? MF_CHECKED : 0), ID_MENU_BILLBOARDS,
+                    Tr(L"Стримить на анимированные билборды (без звука)", L"Stream to Animated Billboards (video only)"));
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
         AppendMenuW(menu, MF_STRING, ID_MENU_EXTENSIONS,
@@ -1107,7 +1237,15 @@ private:
         GetExtensionsDir();
 
         auto opts = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
-        if (opts) opts->put_AreBrowserExtensionsEnabled(TRUE);
+        if (opts) {
+            opts->put_AreBrowserExtensionsEnabled(TRUE);
+            // Keep <video> decoding & compositor frames running at full FPS while tucked behind GTA VI!
+            opts->put_AdditionalBrowserArguments(
+                L"--disable-backgrounding-occluded-windows "
+                L"--disable-renderer-backgrounding "
+                L"--disable-background-timer-throttling "
+                L"--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,HardwareMediaKeyHandling");
+        }
 
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
             nullptr, profile.c_str(), opts.Get(),
@@ -1128,7 +1266,8 @@ private:
                                 }
                                 controller_ = ctrl;
                                 controller_->get_CoreWebView2(&webview_);
-                                controller_->put_IsVisible(TRUE);
+                                controller_->put_IsVisible((visibleToUser_ || bgCaptureShown_) ? TRUE : FALSE);
+                                RestoreGameFocusIfStolen();
 
                                 RECT rc{};
                                 GetClientRect(hwnd, &rc);
@@ -1209,6 +1348,7 @@ private:
                                 }
 
                                 cap_.SetTargetWindow(hwnd, CurrentTopOffset());
+                                RestoreGameFocusIfStolen();
                                 return S_OK;
                             }).Get());
                     return S_OK;
@@ -1255,6 +1395,8 @@ private:
                     ID_TRAY_STREAM, Tr(L"Транслировать на ТВ (F9)", L"Stream to TV (F9)"));
         AppendMenuW(menu, MF_STRING | (state_.spatialAudio.load() ? MF_CHECKED : 0),
                     ID_TRAY_AUDIO, Tr(L"3D-звук из телевизора", L"3D Spatial TV Audio"));
+        AppendMenuW(menu, MF_STRING | (state_.streamToBillboards.load() ? MF_CHECKED : 0),
+                    ID_TRAY_BILLBOARDS, Tr(L"Анимированные билборды (без звука)", L"Animated Billboards (video only)"));
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, ID_TRAY_EXTENSIONS,
                     Tr(L"Папка расширений...", L"Extensions Folder..."));
@@ -1275,6 +1417,7 @@ private:
                 CreateControls(h);
                 AddTrayIcon(h);
                 InitWebView2(h);
+                SetTimer(h, ID_TIMER_BG, 250, nullptr);
                 if (state_.checkUpdates.load()) {
                     UpdateChecker::CheckAsync(false, [h](const UpdateInfo& info) {
                         auto* copy = new UpdateInfo(info);
@@ -1284,6 +1427,21 @@ private:
                     });
                 }
                 return 0;
+
+            case WM_TIMER:
+                if (wp == ID_TIMER_BG) UpdateBackgroundCaptureState();
+                return 0;
+
+            case WM_MOUSEACTIVATE:
+                if (!visibleToUser_) return MA_NOACTIVATEANDEAT;
+                return DefWindowProcW(h, msg, wp, lp);
+
+            case WM_WINDOWPOSCHANGING:
+                if (!visibleToUser_ && lp) {
+                    auto* wpInfo = reinterpret_cast<WINDOWPOS*>(lp);
+                    wpInfo->flags |= SWP_NOACTIVATE;
+                }
+                return DefWindowProcW(h, msg, wp, lp);
 
             case WM_SIZE:
                 Layout(LOWORD(lp), HIWORD(lp));
@@ -1428,8 +1586,9 @@ private:
                         if (webview_) webview_->Reload();
                         break;
 
-                    case ID_MENU_TV_FILTER:
-                        state_.onlyAudioTvs.store(!state_.onlyAudioTvs.load());
+                    case ID_MENU_BILLBOARDS:
+                    case ID_TRAY_BILLBOARDS:
+                        state_.streamToBillboards.store(!state_.streamToBillboards.load());
                         SyncButtons();
                         break;
 
@@ -1541,6 +1700,7 @@ private:
                 return 0;
 
             case WM_DESTROY:
+                KillTimer(h, ID_TIMER_BG);
                 RemoveTrayIcon();
                 if (controller_) { controller_->Close(); controller_.Reset(); }
                 webview_.Reset();
@@ -1582,7 +1742,7 @@ private:
 
         DWORD exStyle = state_.openOnStart.load()
             ? WS_EX_APPWINDOW
-            : (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+            : (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
 
         HWND h = CreateWindowExW(
             exStyle,
@@ -1599,7 +1759,12 @@ private:
         if (h) {
             BOOL dark = TRUE;
             DwmSetWindowAttribute(h, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
-            ShowToUser(state_.openOnStart.load());
+            if (state_.openOnStart.load()) {
+                ShowToUser(true);
+            } else {
+                // Stay genuinely hidden (SW_HIDE) on startup — never pop up or steal GTA VI focus!
+                HideCompletely();
+            }
         }
 
         MSG msg{};
@@ -1663,7 +1828,10 @@ private:
     NOTIFYICONDATAW nid_{};
     bool trayAdded_ = false;
     bool visibleToUser_ = false;
+    bool bgCaptureShown_ = false;
     bool fullVideoOn_ = false;
+    bool hasSavedUserRect_ = false;
+    RECT savedUserRect_{};
     uint32_t webviewPid_ = 0;
     std::wstring currentUrl_;
     std::vector<std::pair<HWND, std::wstring>> pickedWindows_;

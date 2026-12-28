@@ -15,7 +15,7 @@
 
 namespace yutv {
 
-static constexpr const char* kYuTvVersion      = "1.0.0";
+static constexpr const char* kYuTvVersion      = "1.1.0";
 static constexpr const char* kYuTvRepoUrl      = "https://github.com/Yuskay0/YuTV-GTA-VI";
 static constexpr const char* kYuTvReleasesPage = "https://github.com/Yuskay0/YuTV-GTA-VI/releases/latest";
 
@@ -89,7 +89,7 @@ public:
         out.status = UpdateCheckStatus::Error;
 
         HINTERNET hSession = WinHttpOpen(
-            L"YuTV-GTA-VI/1.0.0",
+            L"YuTV-GTA-VI/1.1.0",
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             WINHTTP_NO_PROXY_NAME,
             WINHTTP_NO_PROXY_BYPASS,

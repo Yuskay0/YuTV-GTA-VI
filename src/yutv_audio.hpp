@@ -288,7 +288,7 @@ private:
                 hr = client->Initialize(
                     AUDCLNT_SHAREMODE_SHARED,
                     AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-                    600000, // 60 ms resilient loopback buffer (eliminates packet drops under heavy game load!)
+                    400000, // 40 ms low-latency resilient loopback buffer
                     0,
                     &wf,
                     nullptr);
@@ -320,7 +320,7 @@ private:
 
                 activePid = wantPid;
                 activePid_.store(wantPid, std::memory_order_relaxed);
-                log_.Printf("audio: WASAPI Process Loopback active for pid=%u (%u Hz, %u ch, 60ms buf)",
+                log_.Printf("audio: WASAPI Process Loopback active for pid=%u (%u Hz, %u ch, 40ms buf)",
                     static_cast<unsigned>(activePid), capRate, capChans);
             }
 
